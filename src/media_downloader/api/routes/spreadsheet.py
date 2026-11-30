@@ -24,6 +24,7 @@ from media_downloader.core.spreadsheet import (
     download_post_from_s3,
     get_s3_media_url,
     list_s3_post_files,
+    format_datetime_ny,
 )
 from media_downloader.platforms.instagram import InstagramDownloader
 from media_downloader.platforms.threads import ThreadsDownloader
@@ -161,7 +162,7 @@ def _build_post_item(row: dict, metadata_list: list) -> dict:
         profile_usernames = [username]
 
     return {
-        "datetime": nrow.get("datetime", ""),
+        "datetime": format_datetime_ny(nrow.get("datetime", "")),
         "link": url,
         "rectified_link": nrow.get("rectified_link") or (meta.get("rectified_link") if meta else url),
         "username": username,
@@ -515,11 +516,22 @@ async def api_get_spreadsheet_posts(request: Request):
     metadata_list = load_all_spreadsheet_metadata()
 
     posts = []
+    counts = {"PENDING": 0, "S3": 0, "RENAMED": 0, "DOWNLOADED": 0}
     for row in rows:
         post_dict = _build_post_item(row, metadata_list)
+        status = post_dict["status"]
+        if status in counts:
+            counts[status] += 1
         posts.append(post_dict)
 
-    return {"success": True, "posts": posts}
+    return {
+        "success": True,
+        "posts": posts,
+        "pending_count": counts["PENDING"],
+        "s3_count": counts["S3"],
+        "renamed_count": counts["RENAMED"],
+        "downloaded_count": counts["DOWNLOADED"],
+    }
 
 
 @router.post("/download-post")

@@ -6,6 +6,8 @@ import os
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "src")))
 
 from media_downloader.platforms.instagram import InstagramDownloader, extract_owner_username
+from media_downloader.core.spreadsheet import format_datetime_ny
+from media_downloader.api.routes.spreadsheet import _build_post_item
 
 
 class TestInstagramUrlExtraction(unittest.TestCase):
@@ -112,6 +114,50 @@ class TestOwnerUsernameExtraction(unittest.TestCase):
 
     def test_nothing(self):
         self.assertEqual(extract_owner_username({}, "Instagram"), "")
+
+
+class TestSpreadsheetDatetimeFormatting(unittest.TestCase):
+    def test_format_datetime_ny_est(self):
+        # Standard time (EST = UTC-5)
+        self.assertEqual(
+            format_datetime_ny("2026-11-30T05:33:39.652794+00:00"),
+            "2026-11-30 00:33:39 EST",
+        )
+        self.assertEqual(
+            format_datetime_ny("2026-11-30T14:25:07Z"),
+            "2026-11-30 09:25:07 EST",
+        )
+
+    def test_format_datetime_ny_edt(self):
+        # Daylight saving time (EDT = UTC-4)
+        self.assertEqual(
+            format_datetime_ny("2026-07-15T18:20:10+00:00"),
+            "2026-07-15 14:20:10 EDT",
+        )
+
+    def test_format_datetime_ny_naive_and_edge_cases(self):
+        self.assertEqual(
+            format_datetime_ny("2026-11-30 05:33:39"),
+            "2026-11-30 00:33:39 EST",
+        )
+        self.assertEqual(
+            format_datetime_ny("2026-11-30 00:33:39 EST"),
+            "2026-11-30 00:33:39 EST",
+        )
+        self.assertEqual(format_datetime_ny(""), "")
+        self.assertEqual(format_datetime_ny(None), "")
+
+    def test_build_post_item_formats_datetime_ny(self):
+        row = {
+            "Datetime": "2026-11-30T14:25:07.413824+00:00",
+            "Link": "https://www.instagram.com/p/C_abcdef123/",
+            "Platform": "instagram",
+            "Status": "DOWNLOADED",
+            "Username": "test_user",
+        }
+        item = _build_post_item(row, [])
+        self.assertEqual(item["datetime"], "2026-11-30 09:25:07 EST")
+        self.assertEqual(item["status"], "DOWNLOADED")
 
 
 if __name__ == "__main__":

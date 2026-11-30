@@ -10,8 +10,65 @@ document.addEventListener("DOMContentLoaded", () => {
     const noPosts = document.getElementById("no-posts");
     const noPostsText = document.getElementById("no-posts-text");
     const postsCount = document.getElementById("posts-count");
+    const countTotal = document.getElementById("count-total");
+    const countDownloaded = document.getElementById("count-downloaded");
+    const countRenamed = document.getElementById("count-renamed");
+    const countS3 = document.getElementById("count-s3");
+    const countPending = document.getElementById("count-pending");
 
     let allPosts = [];
+
+    function updateStatusCounts(posts) {
+        const counts = { PENDING: 0, S3: 0, RENAMED: 0, DOWNLOADED: 0 };
+        (posts || []).forEach(p => {
+            const st = (p.status || "PENDING").toUpperCase().trim();
+            if (counts[st] !== undefined) {
+                counts[st]++;
+            } else {
+                counts.PENDING++;
+            }
+        });
+        const total = (posts || []).length;
+        if (countTotal) countTotal.textContent = total;
+        if (countDownloaded) countDownloaded.textContent = counts.DOWNLOADED;
+        if (countRenamed) countRenamed.textContent = counts.RENAMED;
+        if (countS3) countS3.textContent = counts.S3;
+        if (countPending) countPending.textContent = counts.PENDING;
+        if (postsCount) postsCount.textContent = `${total} items`;
+    }
+
+    function formatAddedTimeNY(dtStr) {
+        if (!dtStr || !String(dtStr).trim()) return "";
+        const raw = String(dtStr).trim();
+        if (raw.endsWith(" EST") || raw.endsWith(" EDT")) {
+            return raw;
+        }
+        try {
+            let candidate = raw;
+            if (!/[zZ]|[+-]\d{2}:?\d{2}$/.test(candidate)) {
+                candidate = candidate.replace(" ", "T") + "Z";
+            }
+            const date = new Date(candidate);
+            if (isNaN(date.getTime())) return raw;
+            const parts = new Intl.DateTimeFormat("en-US", {
+                timeZone: "America/New_York",
+                year: "numeric",
+                month: "2-digit",
+                day: "2-digit",
+                hour: "2-digit",
+                minute: "2-digit",
+                second: "2-digit",
+                hour12: false,
+                timeZoneName: "short",
+            }).formatToParts(date);
+            const map = {};
+            parts.forEach(p => { map[p.type] = p.value; });
+            const hour = map.hour === "24" ? "00" : map.hour;
+            return `${map.year}-${map.month}-${map.day} ${hour}:${map.minute}:${map.second} ${map.timeZoneName || "ET"}`;
+        } catch (e) {
+            return raw;
+        }
+    }
 
     // ── Auto Load on Page Init ────────────────────────────────────
     async function loadInitialPosts() {
@@ -71,6 +128,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
     // ── Render Gallery ───────────────────────────────────────────
     function renderGallery(posts) {
+        updateStatusCounts(posts);
+
         // Clear existing cards but keep the no-posts placeholder
         const existingCards = postsGallery.querySelectorAll(".spreadsheet-post-card");
         existingCards.forEach(el => el.remove());
@@ -205,6 +264,17 @@ document.addEventListener("DOMContentLoaded", () => {
                 </span>
             ` : "";
 
+            const addedTimeNY = formatAddedTimeNY(post.datetime);
+            const datetimeHtml = addedTimeNY ? `
+                <span class="card-datetime-badge" title="Added to spreadsheet (New York time): ${escapeHTML(addedTimeNY)}">
+                    <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2">
+                        <circle cx="12" cy="12" r="10"></circle>
+                        <polyline points="12 6 12 12 16 14"></polyline>
+                    </svg>
+                    ${escapeHTML(addedTimeNY)}
+                </span>
+            ` : "";
+
             card.innerHTML = `
                 <div class="card-thumbnail">
                     ${thumbnailHtml}
@@ -213,6 +283,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     <div class="card-header-row">
                         <div class="card-usernames">${usernamesHtml}</div>
                         <div class="card-header-meta">
+                            ${datetimeHtml}
                             ${folderHtml}
                             <span class="status-badge ${statusClass}">${escapeHTML(post.status)}</span>
                         </div>
@@ -359,6 +430,12 @@ document.addEventListener("DOMContentLoaded", () => {
                                 }
                             }
                         }
+                        const matchedPost = allPosts.find(p => p.link === url || p.rectified_link === url);
+                        if (matchedPost) {
+                            matchedPost.status = "RENAMED";
+                            matchedPost.suffix = data.suffix || suffix;
+                        }
+                        updateStatusCounts(allPosts);
                         if (btnText) btnText.textContent = "Renamed ✓";
                         btn.style.background = "rgba(34, 197, 94, 0.25)";
                         btn.style.color = "rgb(74, 222, 128)";
@@ -421,6 +498,11 @@ document.addEventListener("DOMContentLoaded", () => {
                                 const copyBtn = actionsContainer.querySelector(".btn-copy-suffix");
                                 if (copyBtn) bindCopySuffixButton(copyBtn);
                             }
+                            const matchedPost = allPosts.find(p => p.link === url || p.rectified_link === url);
+                            if (matchedPost) {
+                                matchedPost.status = "DOWNLOADED";
+                            }
+                            updateStatusCounts(allPosts);
                         }
                     } else {
                         alert("Download failed: " + (data.detail || "Unknown error"));

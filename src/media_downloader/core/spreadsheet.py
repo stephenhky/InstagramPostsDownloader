@@ -2,6 +2,8 @@ import os
 import json
 import logging
 import tempfile
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 import boto3
 from typing import List, Dict, Any, Optional
 from botocore.exceptions import BotoCoreError, ClientError
@@ -10,6 +12,44 @@ import gspread
 from gspread.exceptions import IncorrectCellLabel
 
 logger = logging.getLogger(__name__)
+
+NY_TZ = ZoneInfo("America/New_York")
+
+
+def format_datetime_ny(dt_str: Optional[str]) -> str:
+    """Convert a datetime string from the spreadsheet to New York time zone (America/New_York)."""
+    if not dt_str or not str(dt_str).strip():
+        return ""
+    raw = str(dt_str).strip()
+    if raw.endswith((" EST", " EDT")):
+        return raw
+
+    dt: Optional[datetime] = None
+    iso_candidate = raw[:-1] + "+00:00" if raw.endswith("Z") else raw
+    try:
+        dt = datetime.fromisoformat(iso_candidate)
+    except ValueError:
+        for fmt in (
+            "%Y-%m-%d %H:%M:%S.%f",
+            "%Y-%m-%d %H:%M:%S",
+            "%Y/%m/%d %H:%M:%S",
+            "%m/%d/%Y %H:%M:%S",
+            "%Y-%m-%d",
+        ):
+            try:
+                dt = datetime.strptime(raw, fmt)
+                break
+            except ValueError:
+                continue
+
+    if dt is None:
+        return raw
+
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+
+    ny_dt = dt.astimezone(NY_TZ)
+    return ny_dt.strftime("%Y-%m-%d %H:%M:%S %Z")
 
 
 def _is_retryable_gspread_error(exc: BaseException) -> bool:

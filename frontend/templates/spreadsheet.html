@@ -10,7 +10,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <!-- Stylesheet -->
-    <link rel="stylesheet" href="/static/css/style.css?v=2">
+    <link rel="stylesheet" href="/static/css/style.css?v=3">
 </head>
 <body class="platform-instagram">
     <!-- Background Decorators -->
@@ -19,6 +19,34 @@
     <div class="bg-glow bg-glow-3"></div>
 
     <div class="app-container">
+        <!-- Floating Status Counts Bar -->
+        <div id="floating-status-bar" class="floating-status-bar" aria-label="Post status counts">
+            <div class="status-count-pill status-count-total">
+                <span class="status-count-label">TOTAL</span>
+                <span id="count-total" class="status-count-value">0</span>
+            </div>
+            <div class="status-count-pill status-count-downloaded">
+                <span class="status-count-dot"></span>
+                <span class="status-count-label">DOWNLOADED</span>
+                <span id="count-downloaded" class="status-count-value">0</span>
+            </div>
+            <div class="status-count-pill status-count-renamed">
+                <span class="status-count-dot"></span>
+                <span class="status-count-label">RENAMED</span>
+                <span id="count-renamed" class="status-count-value">0</span>
+            </div>
+            <div class="status-count-pill status-count-s3">
+                <span class="status-count-dot"></span>
+                <span class="status-count-label">S3</span>
+                <span id="count-s3" class="status-count-value">0</span>
+            </div>
+            <div class="status-count-pill status-count-pending">
+                <span class="status-count-dot"></span>
+                <span class="status-count-label">PENDING</span>
+                <span id="count-pending" class="status-count-value">0</span>
+            </div>
+        </div>
+
         <!-- Header -->
         <header class="app-header">
             <div class="logo-area">
@@ -116,6 +144,6 @@
         </footer>
     </div>
 
-    <script src="/static/js/spreadsheet.js?v=2"></script>
+    <script src="/static/js/spreadsheet.js?v=3"></script>
 </body>
 </html>
