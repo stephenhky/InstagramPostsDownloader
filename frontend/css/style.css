@@ -43,7 +43,7 @@ body {
     color: var(--text-primary);
     font-family: var(--font-sans);
     min-height: 100vh;
-    overflow-x: hidden;
+    overflow-x: clip;
     position: relative;
     transition: background-color 0.5s ease;
 }
@@ -1597,7 +1597,133 @@ body.platform-threads .result-active .result-icon {
     letter-spacing: 0.2px;
 }
 
+.card-datetime-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.11);
+    color: var(--text-secondary, rgba(255, 255, 255, 0.75));
+    font-size: 0.75rem;
+    font-weight: 500;
+    white-space: nowrap;
+}
+
+/* ── Floating Status Counts Bar ──────────────────────────── */
+.floating-status-bar {
+    position: sticky;
+    top: 16px;
+    z-index: 1000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 10px 18px;
+    border-radius: 999px;
+    background: rgba(16, 12, 28, 0.85);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.05);
+    margin: 0 auto;
+    width: fit-content;
+    max-width: 100%;
+    transition: var(--transition-smooth);
+}
+
+.status-count-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 5px 12px;
+    border-radius: 999px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.4px;
+    text-transform: uppercase;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    background: rgba(255, 255, 255, 0.05);
+}
+
+.status-count-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+
+.status-count-label {
+    opacity: 0.9;
+}
+
+.status-count-value {
+    font-weight: 700;
+    font-size: 0.82rem;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.25);
+}
+
+.status-count-total {
+    color: var(--text-primary);
+    border-color: rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.07);
+}
+
+.status-count-downloaded {
+    background: rgba(34, 197, 94, 0.14);
+    color: rgb(74, 222, 128);
+    border-color: rgba(34, 197, 94, 0.3);
+}
+
+.status-count-downloaded .status-count-dot {
+    background: rgb(74, 222, 128);
+    box-shadow: 0 0 8px rgba(74, 222, 128, 0.7);
+}
+
+.status-count-renamed {
+    background: rgba(168, 85, 247, 0.14);
+    color: rgb(192, 132, 252);
+    border-color: rgba(168, 85, 247, 0.3);
+}
+
+.status-count-renamed .status-count-dot {
+    background: rgb(192, 132, 252);
+    box-shadow: 0 0 8px rgba(192, 132, 252, 0.7);
+}
+
+.status-count-s3 {
+    background: rgba(59, 130, 246, 0.14);
+    color: rgb(96, 165, 250);
+    border-color: rgba(59, 130, 246, 0.3);
+}
+
+.status-count-s3 .status-count-dot {
+    background: rgb(96, 165, 250);
+    box-shadow: 0 0 8px rgba(96, 165, 250, 0.7);
+}
+
+.status-count-pending {
+    background: rgba(234, 179, 8, 0.14);
+    color: rgb(250, 204, 21);
+    border-color: rgba(234, 179, 8, 0.3);
+}
+
+.status-count-pending .status-count-dot {
+    background: rgb(250, 204, 21);
+    box-shadow: 0 0 8px rgba(250, 204, 21, 0.7);
+}
+
 @media (max-width: 640px) {
+    .floating-status-bar {
+        border-radius: 16px;
+        padding: 8px 12px;
+        gap: 6px;
+    }
+
     .spreadsheet-post-card {
         flex-direction: column;
     }
