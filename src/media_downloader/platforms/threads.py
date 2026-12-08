@@ -5,7 +5,7 @@ import logging
 import asyncio
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Optional, Tuple, List, Dict
 import urllib.parse
 import requests
@@ -78,6 +78,7 @@ def _extract_media_from_post_dict(post_dict: dict) -> dict:
 
     return {
         "owner_username": owner_username,
+        "owner_full_name": (user.get("full_name") or "").strip(),
         "caption": caption,
         "is_video": has_video,
         "taken_at": taken_at,
@@ -412,16 +413,25 @@ class ThreadsDownloader(BasePlatformDownloader):
             media_items = []
             profile_bio = ""
             profile_usernames = [extracted_username]
+            published_at = ""
+            owner_full_name = ""
+            profile_full_names = {}
 
             if target_post_dict:
                 logger.info(f"Successfully located structured post data for {post_id}.")
                 extracted = _extract_media_from_post_dict(target_post_dict)
                 owner_username = extracted["owner_username"] or extracted_username
+                owner_full_name = extracted.get("owner_full_name") or ""
+                if owner_username and owner_full_name:
+                    profile_full_names[owner_username] = owner_full_name
                 caption = extracted["caption"]
                 is_video = extracted["is_video"]
                 media_items = extracted["media_items"]
                 profile_bio = extracted.get("profile_bio", "")
                 profile_usernames = [owner_username]
+                taken_at = extracted.get("taken_at")
+                if isinstance(taken_at, (int, float)) and taken_at > 0:
+                    published_at = datetime.fromtimestamp(taken_at, tz=timezone.utc).isoformat()
                 logger.info(f"Extracted {len(media_items)} media item(s) from structured data for {post_id}.")
             else:
                 logger.warning(f"Structured post data not found in scripts for {post_id}. Attempting metadata/DOM fallback...")
@@ -442,6 +452,20 @@ class ThreadsDownloader(BasePlatformDownloader):
                 match_author = re.search(r"@([a-zA-Z0-9._]+)", title)
                 if match_author:
                     owner_username = match_author.group(1)
+                m_name = re.match(r"^(.*?)\s*\(@([A-Za-z0-9._]+)\)", title.strip())
+                if m_name and m_name.group(1).strip():
+                    owner_full_name = m_name.group(1).strip()
+                    if owner_username:
+                        profile_full_names[owner_username] = owner_full_name
+
+                try:
+                    time_loc = page.locator("time[datetime]").first
+                    if await time_loc.count() > 0:
+                        dt_attr = await time_loc.get_attribute("datetime")
+                        if dt_attr:
+                            published_at = dt_attr.strip()
+                except Exception:
+                    pass
 
                 # Find primary media from OpenGraph
                 og_image = meta_info.get("og:image") or meta_info.get("twitter:image")
@@ -523,9 +547,13 @@ class ThreadsDownloader(BasePlatformDownloader):
                 "is_video": is_video,
                 "date_utc": datetime.utcnow().isoformat(),
                 "downloaded_at": datetime.utcnow().isoformat(),
+                "published_at": published_at,
                 "media_files": downloaded_files,
+                "original_media_files": list(downloaded_files),
                 "profile_bio": profile_bio,
                 "profile_usernames": profile_usernames,
+                "owner_full_name": owner_full_name,
+                "profile_full_names": profile_full_names,
             }
 
             metadata_file = write_metadata(download_dir, post_metadata)

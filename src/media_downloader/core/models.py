@@ -49,6 +49,9 @@ class SpreadsheetPostItem(BaseModel):
     thumbnail_url: Optional[str] = None
     s3_prefix: Optional[str] = None
     identifier: Optional[str] = None
+    published_at: Optional[str] = None
+    suggestions: Optional[List[str]] = None
+    media_items: Optional[List[Dict[str, str]]] = None
 
 class SpreadsheetSyncResponse(BaseModel):
     success: bool
@@ -70,6 +73,7 @@ class SpreadsheetRenameRequest(BaseModel):
     url: str
     suffix: str
     rectified_link: Optional[str] = None
+    from_original: bool = False
 
 class SpreadsheetLocalDownloadRequest(BaseModel):
     url: str

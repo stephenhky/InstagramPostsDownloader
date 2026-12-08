@@ -331,9 +331,11 @@ def list_s3_post_files(s3_prefix: str) -> List[str]:
     return keys
 
 
-def rename_s3_media_files(s3_prefix: str, suffix: str) -> List[str]:
+def rename_s3_media_files(s3_prefix: str, suffix: str, from_original: bool = False) -> List[str]:
     """Rename media files in S3 by applying a suffix before the file extension.
 
+    When from_original=True, strips any previous suffix / uses original_media_files
+    so changing a suffix replaces the previous suffix instead of appending at the back.
     Returns the list of new S3 keys after renaming.
     """
     import re as _re
@@ -345,6 +347,22 @@ def rename_s3_media_files(s3_prefix: str, suffix: str) -> List[str]:
     new_keys = []
     clean_suffix = _re.sub(r'[\\/*?:"<>|]', "", suffix)
 
+    meta_key = f"{s3_prefix}/metadata.json" if not s3_prefix.endswith("/") else f"{s3_prefix}metadata.json"
+    existing_meta = None
+    prev_clean_suffix = ""
+    original_media_files: List[str] = []
+    if from_original:
+        try:
+            response = s3.get_object(Bucket=bucket, Key=meta_key)
+            existing_meta = json.loads(response["Body"].read().decode("utf-8"))
+            prev_clean_suffix = _re.sub(r'[\\/*?:"<>|]', "", existing_meta.get("suffix") or "")
+            original_media_files = list(existing_meta.get("original_media_files") or [])
+        except Exception as e:
+            logger.debug(f"Could not pre-read metadata.json for from_original rename: {e}")
+
+    non_meta_keys = [k for k in existing_keys if os.path.basename(k) != "metadata.json"]
+    computed_original_files: List[str] = []
+
     for old_key in existing_keys:
         filename = os.path.basename(old_key)
         base, ext = os.path.splitext(filename)
@@ -354,11 +372,21 @@ def rename_s3_media_files(s3_prefix: str, suffix: str) -> List[str]:
             new_keys.append(old_key)
             continue
 
-        # Only add suffix if not already present
-        if clean_suffix and not base.endswith(clean_suffix):
-            new_base = f"{base}{clean_suffix}"
+        if from_original:
+            orig_base = base
+            if original_media_files and len(original_media_files) == len(non_meta_keys):
+                non_meta_idx = non_meta_keys.index(old_key)
+                orig_base, _ = os.path.splitext(original_media_files[non_meta_idx])
+            elif prev_clean_suffix and base.endswith(prev_clean_suffix) and len(base) > len(prev_clean_suffix):
+                orig_base = base[:-len(prev_clean_suffix)]
+            computed_original_files.append(f"{orig_base}{ext}")
+            new_base = f"{orig_base}{clean_suffix}" if clean_suffix else orig_base
         else:
-            new_base = base
+            # Only add suffix if not already present
+            if clean_suffix and not base.endswith(clean_suffix):
+                new_base = f"{base}{clean_suffix}"
+            else:
+                new_base = base
 
         new_filename = f"{new_base}{ext}"
         new_key = old_key.rsplit("/", 1)[0] + "/" + new_filename
@@ -376,14 +404,18 @@ def rename_s3_media_files(s3_prefix: str, suffix: str) -> List[str]:
         new_keys.append(new_key)
 
     # Update metadata.json in S3 with new filenames
-    meta_key = f"{s3_prefix}/metadata.json" if not s3_prefix.endswith("/") else f"{s3_prefix}metadata.json"
     updated_meta = None
     try:
-        response = s3.get_object(Bucket=bucket, Key=meta_key)
-        meta = json.loads(response["Body"].read().decode("utf-8"))
+        if existing_meta is not None:
+            meta = existing_meta
+        else:
+            response = s3.get_object(Bucket=bucket, Key=meta_key)
+            meta = json.loads(response["Body"].read().decode("utf-8"))
         new_media_files = [os.path.basename(k) for k in new_keys if not k.endswith("metadata.json")]
         if new_media_files:
             meta["media_files"] = new_media_files
+        if from_original and not meta.get("original_media_files") and computed_original_files:
+            meta["original_media_files"] = computed_original_files
         meta["suffix"] = clean_suffix
         s3.put_object(
             Bucket=bucket,
@@ -410,8 +442,13 @@ def rename_s3_media_files(s3_prefix: str, suffix: str) -> List[str]:
                     if old_f == "metadata.json":
                         continue
                     b, e = os.path.splitext(old_f)
-                    if clean_suffix and not b.endswith(clean_suffix):
-                        new_local_f = f"{b}{clean_suffix}{e}"
+                    if from_original:
+                        orig_b = b[:-len(prev_clean_suffix)] if (prev_clean_suffix and b.endswith(prev_clean_suffix) and len(b) > len(prev_clean_suffix)) else b
+                        new_local_b = f"{orig_b}{clean_suffix}" if clean_suffix else orig_b
+                    else:
+                        new_local_b = f"{b}{clean_suffix}" if (clean_suffix and not b.endswith(clean_suffix)) else b
+                    new_local_f = f"{new_local_b}{e}"
+                    if new_local_f != old_f:
                         os.rename(os.path.join(local_dir, old_f), os.path.join(local_dir, new_local_f))
                         logger.info(f"Renamed local file: {old_f} -> {new_local_f}")
                 if updated_meta:
