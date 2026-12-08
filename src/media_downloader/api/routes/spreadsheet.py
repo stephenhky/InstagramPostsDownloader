@@ -26,6 +26,7 @@ from media_downloader.core.spreadsheet import (
     list_s3_post_files,
     format_datetime_ny,
 )
+from media_downloader.core.suggestions import build_suffix_history_map, suggest_person_suffixes
 from media_downloader.platforms.instagram import InstagramDownloader
 from media_downloader.platforms.threads import ThreadsDownloader
 
@@ -102,7 +103,53 @@ def _find_metadata_for_row(nrow: dict, metadata_list: list) -> Optional[dict]:
     return None
 
 
-def _build_post_item(row: dict, metadata_list: list) -> dict:
+_IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".webp")
+_VIDEO_EXTS = (".mp4", ".mov", ".webm")
+
+
+def _build_media_items(platform: str, identifier: str, media_files: Optional[list], s3_prefix: Optional[str]) -> List[Dict[str, str]]:
+    """Build ordered list of {filename, url, type} for all images and videos of a post."""
+    items: List[Dict[str, str]] = []
+    filenames = [f for f in (media_files or []) if f and f != "metadata.json"]
+
+    if not filenames and s3_prefix:
+        try:
+            s3_keys = list_s3_post_files(s3_prefix)
+            filenames = [os.path.basename(k) for k in s3_keys if os.path.basename(k) != "metadata.json"]
+        except Exception:
+            filenames = []
+
+    local_dir = os.path.join("downloads", platform, identifier) if identifier else ""
+    for fname in filenames:
+        low = fname.lower()
+        if low.endswith(_VIDEO_EXTS):
+            media_type = "video"
+        elif low.endswith(_IMAGE_EXTS):
+            media_type = "image"
+        else:
+            continue
+
+        url = None
+        if local_dir and os.path.exists(os.path.join(local_dir, fname)):
+            url = f"/downloads/{platform}/{identifier}/{fname}"
+        elif s3_prefix:
+            try:
+                url = get_s3_media_url(f"{s3_prefix}/{fname}")
+            except Exception:
+                url = None
+
+        if url:
+            items.append({"filename": fname, "url": url, "type": media_type})
+
+    return items
+
+
+def _build_post_item(
+    row: dict,
+    metadata_list: list,
+    history_maps: Optional[dict] = None,
+    include_suggestions: bool = False,
+) -> dict:
     """Build a SpreadsheetPostItem dict from a row and metadata list."""
     nrow = normalize_row_keys(row)
     url = nrow.get("link", "")
@@ -161,7 +208,9 @@ def _build_post_item(row: dict, metadata_list: list) -> dict:
     if not profile_usernames and username:
         profile_usernames = [username]
 
-    return {
+    published_at = format_datetime_ny(meta.get("published_at", "")) if (meta and meta.get("published_at")) else ""
+
+    item = {
         "datetime": format_datetime_ny(nrow.get("datetime", "")),
         "link": url,
         "rectified_link": nrow.get("rectified_link") or (meta.get("rectified_link") if meta else url),
@@ -178,11 +227,16 @@ def _build_post_item(row: dict, metadata_list: list) -> dict:
         "thumbnail_url": thumbnail_url,
         "s3_prefix": s3_prefix,
         "identifier": identifier,
+        "published_at": published_at or None,
     }
+    if include_suggestions:
+        item["suggestions"] = suggest_person_suffixes(item, history_maps)
+        item["media_items"] = _build_media_items(platform, identifier, media_files, s3_prefix)
+    return item
 
 
 @router.post("/sync")
-async def api_sync_spreadsheet(request: Request):
+async def api_sync_spreadsheet(request: Request, include_suggestions: bool = False):
     """Sync data from the Google Spreadsheet.
 
     For PENDING rows: scrape media, upload to S3, and update status to S3.
@@ -259,11 +313,17 @@ async def api_sync_spreadsheet(request: Request):
         logger.error(f"Failed to re-read spreadsheet: {e}")
 
     metadata_list = load_all_spreadsheet_metadata()
+    history_maps = build_suffix_history_map(metadata_list, rows) if include_suggestions else None
 
     posts = []
     counts = {"PENDING": 0, "S3": 0, "RENAMED": 0, "DOWNLOADED": 0}
     for row in rows:
-        post_dict = _build_post_item(row, metadata_list)
+        post_dict = _build_post_item(
+            row,
+            metadata_list,
+            history_maps=history_maps,
+            include_suggestions=include_suggestions,
+        )
         status = post_dict["status"]
         if status in counts:
             counts[status] += 1
@@ -407,7 +467,7 @@ async def api_rename_post(request: Request, req: SpreadsheetRenameRequest):
     s3_prefix = _build_s3_prefix(platform, identifier)
 
     try:
-        new_keys = rename_s3_media_files(s3_prefix, suffix)
+        new_keys = rename_s3_media_files(s3_prefix, suffix, from_original=req.from_original)
     except Exception as e:
         logger.error(f"Failed to rename S3 files for {url}: {e}")
         raise HTTPException(status_code=500, detail=f"S3 rename failed: {e}")
@@ -433,11 +493,14 @@ async def api_rename_post(request: Request, req: SpreadsheetRenameRequest):
         except Exception:
             pass
 
+    updated_media_items = _build_media_items(platform, identifier, meta.get("media_files"), s3_prefix)
+
     return {
         "success": True,
         "new_keys": new_keys,
         "suffix": suffix,
         "thumbnail_url": updated_thumb_url,
+        "media_items": updated_media_items,
         "message": f"Renamed files with suffix '{suffix}'",
     }
 
@@ -504,8 +567,91 @@ async def api_download_post_locally(request: Request, req: SpreadsheetLocalDownl
     }
 
 
+@router.post("/mark-downloaded")
+async def api_mark_post_downloaded(request: Request, req: SpreadsheetLocalDownloadRequest):
+    """Mark a post as DOWNLOADED in the spreadsheet without downloading files from S3."""
+    url = req.url.strip()
+    if not url:
+        raise HTTPException(status_code=400, detail="URL is required.")
+
+    try:
+        rows = read_sheet_data()
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to read spreadsheet: {e}")
+
+    metadata_list = load_all_spreadsheet_metadata()
+    target_row = None
+    for row in rows:
+        nrow = normalize_row_keys(row)
+        if nrow.get("link") == url or nrow.get("rectified_link") == url:
+            target_row = nrow
+            break
+    if not target_row:
+        target_row = {"link": url, "platform": "instagram"}
+
+    meta = _find_metadata_for_row(target_row, metadata_list)
+
+    try:
+        update_row_status(url, "DOWNLOADED")
+    except Exception as sheet_err:
+        logger.warning(f"Failed to update sheet status for {url}: {sheet_err}")
+        raise HTTPException(status_code=500, detail=f"Failed to update sheet status: {sheet_err}")
+
+    suffix = target_row.get("suffix") or (meta.get("suffix") if meta else None)
+    if suffix and meta and meta.get("suffix") != suffix:
+        meta["suffix"] = suffix
+        save_spreadsheet_metadata(meta)
+
+    return {
+        "success": True,
+        "status": "DOWNLOADED",
+        "suffix": suffix,
+        "message": "Marked as DOWNLOADED.",
+    }
+
+
+@router.post("/revert-download")
+async def api_revert_post_download(request: Request, req: SpreadsheetLocalDownloadRequest):
+    """Revert a DOWNLOADED post back to RENAMED (if it has a suffix) or S3."""
+    url = req.url.strip()
+    if not url:
+        raise HTTPException(status_code=400, detail="URL is required.")
+
+    try:
+        rows = read_sheet_data()
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to read spreadsheet: {e}")
+
+    metadata_list = load_all_spreadsheet_metadata()
+    target_row = None
+    for row in rows:
+        nrow = normalize_row_keys(row)
+        if nrow.get("link") == url or nrow.get("rectified_link") == url:
+            target_row = nrow
+            break
+    if not target_row:
+        target_row = {"link": url, "platform": "instagram"}
+
+    meta = _find_metadata_for_row(target_row, metadata_list)
+    suffix = (target_row.get("suffix") or (meta.get("suffix") if meta else "") or "").strip()
+    target_status = "RENAMED" if suffix else "S3"
+
+    try:
+        update_row_status(url, target_status)
+    except Exception as sheet_err:
+        logger.warning(f"Failed to revert sheet status for {url}: {sheet_err}")
+        raise HTTPException(status_code=500, detail=f"Failed to revert sheet status: {sheet_err}")
+
+    return {
+        "success": True,
+        "status": target_status,
+        "suffix": suffix,
+        "message": f"Reverted status to {target_status}.",
+    }
+
+
 @router.get("/posts")
-async def api_get_spreadsheet_posts(request: Request):
+async def api_get_spreadsheet_posts(request: Request, include_suggestions: bool = False):
     """Return all posts from the spreadsheet enriched with local metadata when available."""
     try:
         rows = read_sheet_data()
@@ -514,11 +660,17 @@ async def api_get_spreadsheet_posts(request: Request):
         raise HTTPException(status_code=500, detail=f"Failed to read spreadsheet: {e}")
 
     metadata_list = load_all_spreadsheet_metadata()
+    history_maps = build_suffix_history_map(metadata_list, rows) if include_suggestions else None
 
     posts = []
     counts = {"PENDING": 0, "S3": 0, "RENAMED": 0, "DOWNLOADED": 0}
     for row in rows:
-        post_dict = _build_post_item(row, metadata_list)
+        post_dict = _build_post_item(
+            row,
+            metadata_list,
+            history_maps=history_maps,
+            include_suggestions=include_suggestions,
+        )
         status = post_dict["status"]
         if status in counts:
             counts[status] += 1

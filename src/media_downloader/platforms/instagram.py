@@ -4,7 +4,7 @@ import json
 import logging
 import asyncio
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 import instaloader
 import requests
 import urllib.parse
@@ -72,6 +72,21 @@ def extract_owner_username(meta_info: dict, page_title: str = "") -> str:
     if m and _valid_handle(m.group(1)):
         return m.group(1)
 
+    return ""
+
+
+def extract_display_name_from_title(title: str, handle: str = "") -> str:
+    """Extract display name from og:title / twitter:title like '元元 (@1105ya) • Instagram photos and videos'."""
+    if not title:
+        return ""
+    m = re.match(r"^(.*?)\s*\(@([A-Za-z0-9._]+)\)", title.strip())
+    if m:
+        name = m.group(1).strip()
+        found_handle = m.group(2).strip()
+        if handle and found_handle.lower() != handle.lower():
+            return ""
+        if name and name.lower() != found_handle.lower():
+            return name
     return ""
 
 
@@ -252,19 +267,58 @@ class InstagramDownloader(BasePlatformDownloader):
 
             return success
 
-    def _get_post_media_filenames_anonymous(self, shortcode: str) -> tuple:
-        """Return (valid_media_digits or None, owner_username or "") via anonymous Instaloader."""
+    def _get_post_info_anonymous(self, shortcode: str) -> dict:
+        """Return anonymous Instaloader metadata: valid_digits, owner, coauthors, published_at, tagged_users, full_names."""
+        info = {
+            "valid_digits": None,
+            "owner": "",
+            "coauthors": [],
+            "published_at": "",
+            "tagged_users": [],
+            "full_names": {},
+        }
         logger.info("Attempting to fetch post metadata anonymously using Instaloader...")
         try:
             L = instaloader.Instaloader()
             post = instaloader.Post.from_shortcode(L.context, shortcode)
-            
+
             valid_digits = []
             try:
                 owner = post.owner_username or ""
             except Exception:
                 owner = ""
-            
+            info["owner"] = owner
+
+            try:
+                if post.date_utc:
+                    dt = post.date_utc
+                    if dt.tzinfo is None:
+                        dt = dt.replace(tzinfo=timezone.utc)
+                    info["published_at"] = dt.isoformat()
+            except Exception:
+                pass
+
+            try:
+                node = getattr(post, "_node", {}) or {}
+                owner_obj = node.get("owner") or {}
+                if owner and owner_obj.get("full_name"):
+                    info["full_names"][owner] = owner_obj["full_name"].strip()
+                for co in node.get("coauthor_producers") or []:
+                    u = (co.get("username") or "").strip()
+                    if u and _valid_handle(u):
+                        if u not in info["coauthors"]:
+                            info["coauthors"].append(u)
+                        if co.get("full_name"):
+                            info["full_names"][u] = co["full_name"].strip()
+            except Exception:
+                pass
+
+            try:
+                tagged = list(post.tagged_users or [])
+                info["tagged_users"] = [u for u in tagged if _valid_handle(u)]
+            except Exception:
+                pass
+
             if post.typename == 'GraphSidecar':
                 for node in post.get_sidecar_nodes():
                     if node.display_url:
@@ -284,12 +338,21 @@ class InstagramDownloader(BasePlatformDownloader):
                     digits = extract_url_digits(post.video_url)
                     if digits and digits not in valid_digits:
                         valid_digits.append(digits)
-                        
-            logger.info(f"Instaloader anonymous check succeeded. Valid media base digits: {valid_digits}, owner: {owner!r}")
-            return valid_digits, owner
+
+            info["valid_digits"] = valid_digits
+            logger.info(
+                f"Instaloader anonymous check succeeded. Valid media base digits: {valid_digits}, "
+                f"owner: {owner!r}, coauthors: {info['coauthors']}, published_at: {info['published_at']!r}"
+            )
+            return info
         except Exception as e:
             logger.warning(f"Instaloader anonymous metadata fetch failed: {e}. Scraper will proceed without filename filtering.")
-            return None, ""
+            return info
+
+    def _get_post_media_filenames_anonymous(self, shortcode: str) -> tuple:
+        """Return (valid_media_digits or None, owner_username or "") via anonymous Instaloader."""
+        info = self._get_post_info_anonymous(shortcode)
+        return info["valid_digits"], info["owner"]
 
     async def download_post(self, post_url: str, suffix: str = None) -> dict:
         if not self.is_authenticated():
@@ -301,7 +364,9 @@ class InstagramDownloader(BasePlatformDownloader):
         canonical_url = f"https://www.instagram.com/p/{shortcode}/"
         logger.info(f"Downloading Instagram post {shortcode} from {canonical_url} (original: {post_url})...")
 
-        valid_digits, anon_owner = self._get_post_media_filenames_anonymous(shortcode)
+        anon_info = self._get_post_info_anonymous(shortcode)
+        valid_digits = anon_info["valid_digits"]
+        anon_owner = anon_info["owner"]
         logger.debug(f"Valid media digits for {shortcode}: {valid_digits}")
         intercepted_videos = []
         
@@ -433,7 +498,48 @@ class InstagramDownloader(BasePlatformDownloader):
                         logger.warning(f"Could not find caption: {e}")
 
             profile_bio = ""
-            profile_usernames = [owner_username]
+            profile_usernames = []
+            if owner_username and owner_username != FALLBACK_USERNAME:
+                profile_usernames.append(owner_username)
+
+            for co_u in anon_info.get("coauthors") or []:
+                if co_u not in profile_usernames:
+                    profile_usernames.append(co_u)
+
+            try:
+                header_links = await main_article.locator("header a[href^='/']").all()
+                for link_loc in header_links:
+                    href = (await link_loc.get_attribute("href") or "").strip("/")
+                    if _valid_handle(href) and href not in profile_usernames:
+                        profile_usernames.append(href)
+            except Exception as e:
+                logger.debug(f"Could not scan header links for co-authors: {e}")
+
+            if not profile_usernames and owner_username:
+                profile_usernames = [owner_username]
+
+            published_at = anon_info.get("published_at") or ""
+            if not published_at:
+                try:
+                    time_loc = main_article.locator("time[datetime]").first
+                    if await time_loc.count() > 0:
+                        dt_attr = await time_loc.get_attribute("datetime")
+                        if dt_attr:
+                            published_at = dt_attr.strip()
+                except Exception as e:
+                    logger.debug(f"Could not read <time> datetime: {e}")
+            if not published_at and og_desc:
+                m_date = re.search(r"\bon\s+([A-Z][a-z]+\s+\d{1,2},\s+\d{4})\b", og_desc)
+                if m_date:
+                    try:
+                        parsed_dt = datetime.strptime(m_date.group(1), "%B %d, %Y").replace(tzinfo=timezone.utc)
+                        published_at = parsed_dt.isoformat()
+                    except ValueError:
+                        pass
+
+            profile_full_names = dict(anon_info.get("full_names") or {})
+            tagged_users = list(anon_info.get("tagged_users") or [])
+
             if owner_username and owner_username != FALLBACK_USERNAME:
                 try:
                     profile_page = await context.new_page()
@@ -448,6 +554,11 @@ class InstagramDownloader(BasePlatformDownloader):
                         });
                         return res;
                     }""")
+                    p_title = p_meta.get("og:title") or p_meta.get("twitter:title") or ""
+                    extracted_name = extract_display_name_from_title(p_title, owner_username)
+                    if extracted_name and owner_username not in profile_full_names:
+                        profile_full_names[owner_username] = extracted_name
+
                     p_desc = p_meta.get("description") or p_meta.get("og:description") or ""
                     m_bio = re.search(r':\s*\"(.*?)\"$', p_desc, re.DOTALL)
                     if m_bio:
@@ -577,9 +688,14 @@ class InstagramDownloader(BasePlatformDownloader):
                 "is_video": is_video,
                 "date_utc": datetime.utcnow().isoformat(),
                 "downloaded_at": datetime.utcnow().isoformat(),
+                "published_at": published_at,
                 "media_files": downloaded_files,
+                "original_media_files": list(downloaded_files),
                 "profile_bio": profile_bio,
                 "profile_usernames": profile_usernames,
+                "owner_full_name": profile_full_names.get(owner_username, ""),
+                "profile_full_names": profile_full_names,
+                "tagged_users": tagged_users,
             }
 
             metadata_file = write_metadata(download_dir, post_metadata)

@@ -138,6 +138,14 @@ async def read_spreadsheet():
     return HTMLResponse(f"<h1>Template not found: {spreadsheet_path}</h1>", status_code=404)
 
 
+@app.get("/spreadsheet-v2")
+async def read_spreadsheet_v2():
+    spreadsheet_v2_path = os.path.join(FRONTEND_DIR, "templates", "spreadsheet_v2.html")
+    if os.path.exists(spreadsheet_v2_path):
+        return FileResponse(spreadsheet_v2_path)
+    return HTMLResponse(f"<h1>Template not found: {spreadsheet_v2_path}</h1>", status_code=404)
+
+
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run(
