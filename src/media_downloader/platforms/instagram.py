@@ -354,7 +354,7 @@ class InstagramDownloader(BasePlatformDownloader):
         info = self._get_post_info_anonymous(shortcode)
         return info["valid_digits"], info["owner"]
 
-    async def download_post(self, post_url: str, suffix: str = None) -> dict:
+    async def download_post(self, post_url: str, suffix: str = None, convert_to_jpeg: bool = True) -> dict:
         if not self.is_authenticated():
             logger.error("Instagram account not connected. Please log in first.")
             raise RuntimeError("Instagram account not connected. Please log in first.")
@@ -661,12 +661,16 @@ class InstagramDownloader(BasePlatformDownloader):
             
             downloaded_files = []
             for idx, url in enumerate(media_urls):
-                filename = build_filename(url, shortcode, idx, suffix, is_video=(is_video and len(media_urls) == 1))
+                filename = build_filename(
+                    url, shortcode, idx, suffix,
+                    is_video=(is_video and len(media_urls) == 1),
+                    convert_to_jpeg=convert_to_jpeg,
+                )
                 filepath = os.path.join(download_dir, filename)
                 
                 try:
-                    download_file(url, filepath)
-                    downloaded_files.append(filename)
+                    final_path = download_file(url, filepath, convert_to_jpeg=convert_to_jpeg)
+                    downloaded_files.append(os.path.basename(final_path))
                 except Exception as e:
                     logger.error(f"Failed to download asset {idx} for {shortcode}: {e}")
 

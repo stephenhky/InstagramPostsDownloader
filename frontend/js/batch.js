@@ -6,6 +6,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const submitBtn = document.getElementById("submit-btn");
     const openDownloadsBtn = document.getElementById("open-downloads-btn");
     const postCounter = document.getElementById("post-counter");
+    const convertToJpegCheckbox = document.getElementById("convert-to-jpeg");
     
     // Platform Elements
     const platformBtns = document.querySelectorAll(".platform-btn");
@@ -335,6 +336,7 @@ document.addEventListener("DOMContentLoaded", () => {
         let successCount = 0;
         let failCount = 0;
         const total = itemsToDownload.length;
+        const convertToJpeg = convertToJpegCheckbox ? convertToJpegCheckbox.checked : true;
         
         for (let i = 0; i < total; i++) {
             const item = itemsToDownload[i];
@@ -373,7 +375,11 @@ document.addEventListener("DOMContentLoaded", () => {
                 const response = await fetch(`/api/${currentPlatform}/download`, {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ url: item.url, suffix: item.suffix || null })
+                    body: JSON.stringify({
+                        url: item.url,
+                        suffix: item.suffix || null,
+                        convert_to_jpeg: convertToJpeg
+                    })
                 });
                 
                 const result = await response.json();

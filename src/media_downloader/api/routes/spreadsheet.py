@@ -103,7 +103,7 @@ def _find_metadata_for_row(nrow: dict, metadata_list: list) -> Optional[dict]:
     return None
 
 
-_IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".webp")
+_IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif", ".avif")
 _VIDEO_EXTS = (".mp4", ".mov", ".webm")
 
 
@@ -169,7 +169,7 @@ def _build_post_item(
         media_files = meta["media_files"]
         if identifier:
             local_dir = os.path.join("downloads", platform, identifier)
-            image_candidates = [f for f in media_files if any(f.lower().endswith(ext) for ext in [".jpg", ".jpeg", ".png", ".webp"])]
+            image_candidates = [f for f in media_files if f.lower().endswith(_IMAGE_EXTS)]
             first_file = image_candidates[0] if image_candidates else media_files[0]
             local_path = os.path.join(local_dir, first_file)
             if os.path.exists(local_path):
@@ -185,7 +185,7 @@ def _build_post_item(
     if not thumbnail_url and s3_prefix:
         try:
             s3_files = list_s3_post_files(s3_prefix)
-            first_img_s3 = next((f for f in s3_files if any(f.lower().endswith(ext) for ext in [".jpg", ".jpeg", ".png", ".webp"])), None)
+            first_img_s3 = next((f for f in s3_files if f.lower().endswith(_IMAGE_EXTS)), None)
             if first_img_s3:
                 thumbnail_url = get_s3_media_url(first_img_s3)
         except Exception:
@@ -236,10 +236,15 @@ def _build_post_item(
 
 
 @router.post("/sync")
-async def api_sync_spreadsheet(request: Request, include_suggestions: bool = False):
+async def api_sync_spreadsheet(
+    request: Request,
+    include_suggestions: bool = False,
+    convert_to_jpeg: bool = True,
+):
     """Sync data from the Google Spreadsheet.
 
     For PENDING rows: scrape media, upload to S3, and update status to S3.
+    Images are converted to JPEG unless ``convert_to_jpeg`` is False.
     Returns all rows with enriched metadata.
     """
     try:
@@ -277,7 +282,9 @@ async def api_sync_spreadsheet(request: Request, include_suggestions: bool = Fal
                 if resolved != target_download_url:
                     target_download_url = resolved
 
-            metadata = await downloader.download_post(post_url=target_download_url, suffix=None)
+            metadata = await downloader.download_post(
+                post_url=target_download_url, suffix=None, convert_to_jpeg=convert_to_jpeg
+            )
             final_rectified_link = metadata.get("rectified_link") or target_download_url
             metadata["original_link"] = url
             metadata["rectified_link"] = final_rectified_link
@@ -340,7 +347,7 @@ async def api_sync_spreadsheet(request: Request, include_suggestions: bool = Fal
 
 
 @router.post("/download-pending")
-async def api_download_pending(request: Request):
+async def api_download_pending(request: Request, convert_to_jpeg: bool = True):
     """Download all PENDING posts to S3 and update their status to S3.
 
     Legacy endpoint — the /sync endpoint now handles this automatically.
@@ -385,7 +392,9 @@ async def api_download_pending(request: Request):
                 if resolved != target_download_url:
                     target_download_url = resolved
 
-            metadata = await downloader.download_post(post_url=target_download_url, suffix=None)
+            metadata = await downloader.download_post(
+                post_url=target_download_url, suffix=None, convert_to_jpeg=convert_to_jpeg
+            )
             final_rectified_link = metadata.get("rectified_link") or target_download_url
             metadata["original_link"] = url
             metadata["rectified_link"] = final_rectified_link
@@ -486,7 +495,7 @@ async def api_rename_post(request: Request, req: SpreadsheetRenameRequest):
 
     # Build updated thumbnail URL from new keys
     updated_thumb_url = None
-    first_img = next((k for k in new_keys if any(k.lower().endswith(ext) for ext in [".jpg", ".jpeg", ".png", ".webp"])), None)
+    first_img = next((k for k in new_keys if k.lower().endswith(_IMAGE_EXTS)), None)
     if first_img:
         try:
             updated_thumb_url = get_s3_media_url(first_img)
@@ -709,7 +718,9 @@ async def api_download_spreadsheet_post(request: Request, req: SpreadsheetDownlo
         raise HTTPException(status_code=400, detail=str(ve))
 
     try:
-        metadata = await downloader.download_post(post_url=rectified_link, suffix=suffix)
+        metadata = await downloader.download_post(
+            post_url=rectified_link, suffix=suffix, convert_to_jpeg=req.convert_to_jpeg
+        )
         save_spreadsheet_metadata(metadata)
         return {"success": True, "data": metadata}
     except ValueError as ve:

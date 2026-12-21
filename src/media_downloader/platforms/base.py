@@ -19,7 +19,7 @@ class BasePlatformDownloader(ABC):
         ...
     
     @abstractmethod
-    async def download_post(self, post_url: str, suffix: str = None) -> dict:
+    async def download_post(self, post_url: str, suffix: str = None, convert_to_jpeg: bool = True) -> dict:
         ...
     
     @abstractmethod

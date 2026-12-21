@@ -21,6 +21,8 @@ dependencies = [
     "boto3>=1.26.0",
     "tenacity>=8.2.0",
     "pydantic>=2.0.0",
+    "pillow>=11.3.0",
+    "pillow-heif>=0.18.0",
 ]
 
 [project.optional-dependencies]

@@ -1,6 +1,7 @@
 document.addEventListener("DOMContentLoaded", () => {
     // DOM Elements
     const syncBtn = document.getElementById("sync-btn");
+    const convertToJpegCheckbox = document.getElementById("convert-to-jpeg");
     const statusCard = document.getElementById("status-card");
     const statusTitle = document.getElementById("status-title");
     const statusSpinner = document.getElementById("status-spinner");
@@ -96,7 +97,8 @@ document.addEventListener("DOMContentLoaded", () => {
         syncBtn.disabled = true;
 
         try {
-            const res = await fetch("/api/spreadsheet/sync", { method: "POST" });
+            const convertToJpeg = convertToJpegCheckbox ? convertToJpegCheckbox.checked : true;
+            const res = await fetch(`/api/spreadsheet/sync?convert_to_jpeg=${convertToJpeg}`, { method: "POST" });
             const data = await res.json();
 
             if (res.ok && data.success) {
