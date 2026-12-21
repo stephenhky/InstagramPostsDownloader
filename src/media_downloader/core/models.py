@@ -4,10 +4,12 @@ from pydantic import BaseModel, field_validator
 class DownloadRequest(BaseModel):
     url: str
     suffix: Optional[str] = None
+    convert_to_jpeg: bool = True
 
 class BatchDownloadItem(BaseModel):
     url: str
     suffix: Optional[str] = None
+    convert_to_jpeg: bool = True
 
 class BatchDownloadRequest(BaseModel):
     items: List[BatchDownloadItem]
@@ -31,6 +33,7 @@ class SpreadsheetDownloadPostRequest(BaseModel):
     url: str
     suffix: Optional[str] = None
     rectified_link: Optional[str] = None
+    convert_to_jpeg: bool = True
 
 class SpreadsheetPostItem(BaseModel):
     datetime: str

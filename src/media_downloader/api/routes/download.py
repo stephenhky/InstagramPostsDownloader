@@ -29,7 +29,7 @@ async def api_resolve_url(request: Request, req: ResolveUrlRequest):
 async def api_download(request: Request, req: DownloadRequest):
     """Triggers a single post download."""
     downloader = request.app.state.platform_downloaders[request.state.platform]
-    logger.info(f"Download request for URL: {req.url} with suffix: {req.suffix}")
+    logger.info(f"Download request for URL: {req.url} with suffix: {req.suffix} (convert_to_jpeg={req.convert_to_jpeg})")
 
     if request.state.platform == "instagram" and not downloader.is_authenticated():
         raise HTTPException(
@@ -38,7 +38,9 @@ async def api_download(request: Request, req: DownloadRequest):
         )
 
     try:
-        metadata = await downloader.download_post(post_url=req.url, suffix=req.suffix)
+        metadata = await downloader.download_post(
+            post_url=req.url, suffix=req.suffix, convert_to_jpeg=req.convert_to_jpeg
+        )
         return {"success": True, "data": metadata}
     except ValueError as ve:
         logger.warning(f"Validation error: {ve}")
@@ -64,7 +66,9 @@ async def api_batch_download(request: Request, req: BatchDownloadRequest):
     for idx, item in enumerate(req.items):
         logger.info(f"Batch item {idx + 1}/{len(req.items)}: {item.url}")
         try:
-            metadata = await downloader.download_post(post_url=item.url, suffix=item.suffix)
+            metadata = await downloader.download_post(
+                post_url=item.url, suffix=item.suffix, convert_to_jpeg=item.convert_to_jpeg
+            )
             results.append({"index": idx, "success": True, "data": metadata, "url": item.url})
         except ValueError as ve:
             logger.warning(f"Batch item {idx + 1} validation error: {ve}")

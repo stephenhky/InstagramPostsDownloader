@@ -4,6 +4,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const postUrlInput = document.getElementById("post-url");
     const postUrlLabel = document.getElementById("post-url-label");
     const filenameSuffixInput = document.getElementById("filename-suffix");
+    const convertToJpegCheckbox = document.getElementById("convert-to-jpeg");
     const submitBtn = document.getElementById("submit-btn");
     const openDownloadsBtn = document.getElementById("open-downloads-btn");
     
@@ -293,7 +294,11 @@ document.addEventListener("DOMContentLoaded", () => {
             const response = await fetch(`/api/${currentPlatform}/download`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ url: url, suffix: suffix || null })
+                body: JSON.stringify({
+                    url: url,
+                    suffix: suffix || null,
+                    convert_to_jpeg: convertToJpegCheckbox ? convertToJpegCheckbox.checked : true
+                })
             });
             
             const result = await response.json();

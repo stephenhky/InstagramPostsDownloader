@@ -305,7 +305,7 @@ class ThreadsDownloader(BasePlatformDownloader):
             else:
                 return success
 
-    async def download_post(self, post_url: str, suffix: str = None) -> dict:
+    async def download_post(self, post_url: str, suffix: str = None, convert_to_jpeg: bool = True) -> dict:
         normalized_url = re.sub(r"threads\.com", "threads.net", post_url)
         if not normalized_url.startswith("http"):
             normalized_url = "https://www." + normalized_url.lstrip("/")
@@ -523,12 +523,18 @@ class ThreadsDownloader(BasePlatformDownloader):
             for idx, item in enumerate(media_items):
                 item_url = item["url"]
                 is_item_video = (item["type"] == "video")
-                filename = build_filename(item_url, post_id, idx, suffix, is_video=is_item_video)
+                filename = build_filename(
+                    item_url, post_id, idx, suffix,
+                    is_video=is_item_video, convert_to_jpeg=convert_to_jpeg,
+                )
                 filepath = os.path.join(download_dir, filename)
 
                 try:
-                    download_file(item_url, filepath, referer="https://www.threads.net/")
-                    downloaded_files.append(filename)
+                    final_path = download_file(
+                        item_url, filepath, referer="https://www.threads.net/",
+                        convert_to_jpeg=convert_to_jpeg,
+                    )
+                    downloaded_files.append(os.path.basename(final_path))
                 except Exception as e:
                     logger.error(f"Failed to download asset {idx} for {post_id} ({item_url[:60]}...): {e}")
 

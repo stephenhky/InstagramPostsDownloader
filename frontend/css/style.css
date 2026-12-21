@@ -219,6 +219,35 @@ body.platform-threads .platform-icon-th {
     align-items: center;
 }
 
+/* Checkbox option (e.g. "Convert to JPEG") */
+.checkbox-option {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    cursor: pointer;
+    user-select: none;
+    font-size: 0.9rem;
+    font-weight: 500;
+    color: var(--text-primary);
+}
+
+.checkbox-option input[type="checkbox"] {
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    cursor: pointer;
+    accent-color: var(--primary-color);
+}
+
+.checkbox-option small {
+    flex-basis: 100%;
+    padding-left: 28px;
+    font-size: 0.8rem;
+    font-weight: 400;
+    color: var(--text-secondary);
+}
+
 input[type="url"],
 input[type="text"],
 input[type="password"],

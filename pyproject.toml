@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "media-downloader"
-version = "1.1.0"
+version = "1.1.1"
 description = "Download media from Instagram and Threads posts via a local web UI"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -21,6 +21,8 @@ dependencies = [
     "boto3>=1.26.0",
     "tenacity>=8.2.0",
     "pydantic>=2.0.0",
+    "pillow>=11.3.0",
+    "pillow-heif>=0.18.0",
 ]
 
 [project.optional-dependencies]
